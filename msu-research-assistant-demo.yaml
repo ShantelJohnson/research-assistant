@@ -1,0 +1,388 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'MSU Research Assistant - Demo Version (Simplified)'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: 'demo'
+    Description: 'Environment name for demo'
+  
+  BedrockRegion:
+    Type: String
+    Default: 'us-east-1'
+    AllowedValues: ['us-east-1', 'us-west-2']
+    Description: 'AWS Region for Bedrock services'
+
+Resources:
+  # ============================================================================
+  # S3 BUCKET FOR DOCUMENTS
+  # ============================================================================
+  
+  DocumentsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'msu-demo-documents-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ['*']
+            AllowedMethods: [GET, PUT, POST, DELETE, HEAD]
+            AllowedOrigins: ['*']
+            MaxAge: 3000
+
+  # ============================================================================
+  # IAM ROLE FOR LAMBDA
+  # ============================================================================
+
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'msu-demo-lambda-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: BedrockAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                  - bedrock:ListFoundationModels
+                Resource: '*'
+        - PolicyName: S3Access
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - !Ref DocumentsBucket
+                  - !Sub '${DocumentsBucket}/*'
+
+  # ============================================================================
+  # LAMBDA FUNCTION - SIMPLE CHAT HANDLER
+  # ============================================================================
+
+  SimpleChatFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'msu-demo-chat-handler'
+      Runtime: python3.11
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 60
+      MemorySize: 1024
+      Environment:
+        Variables:
+          BEDROCK_REGION: !Ref BedrockRegion
+          DOCUMENTS_BUCKET: !Ref DocumentsBucket
+      Code:
+        ZipFile: |
+          import json
+          import boto3
+          import os
+          from datetime import datetime
+
+          # Initialize AWS clients
+          bedrock = boto3.client('bedrock-runtime', region_name=os.environ.get('BEDROCK_REGION', 'us-east-1'))
+          s3 = boto3.client('s3')
+
+          def lambda_handler(event, context):
+              """Simple chat handler for demo purposes"""
+              
+              # Handle CORS preflight
+              if event.get('httpMethod') == 'OPTIONS':
+                  return {
+                      'statusCode': 200,
+                      'headers': {
+                          'Access-Control-Allow-Origin': '*',
+                          'Access-Control-Allow-Headers': 'Content-Type',
+                          'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+                      },
+                      'body': ''
+                  }
+              
+              try:
+                  # Parse request body
+                  if event.get('body'):
+                      body = json.loads(event['body'])
+                  else:
+                      body = event
+                  
+                  user_message = body.get('message', '')
+                  
+                  if not user_message:
+                      return create_response(400, {'error': 'Message is required'})
+                  
+                  print(f"Processing message: {user_message}")
+                  
+                  # Get sample documents from S3 (simplified)
+                  sample_docs = get_sample_documents()
+                  
+                  # Generate response using Bedrock
+                  response = generate_bedrock_response(user_message, sample_docs)
+                  
+                  return create_response(200, {
+                      'response': response,
+                      'timestamp': datetime.now().isoformat(),
+                      'demo': True
+                  })
+                  
+              except Exception as e:
+                  print(f"Error: {str(e)}")
+                  return create_response(500, {'error': f'Internal server error: {str(e)}'})
+
+          def get_sample_documents():
+              """Get sample documents for context (simplified)"""
+              try:
+                  bucket_name = os.environ.get('DOCUMENTS_BUCKET')
+                  
+                  # List objects in bucket
+                  response = s3.list_objects_v2(Bucket=bucket_name, MaxKeys=5)
+                  
+                  documents = []
+                  for obj in response.get('Contents', []):
+                      try:
+                          # Get object content
+                          content_response = s3.get_object(Bucket=bucket_name, Key=obj['Key'])
+                          content = content_response['Body'].read().decode('utf-8')
+                          
+                          documents.append({
+                              'title': obj['Key'],
+                              'content': content[:1000],  # First 1000 chars
+                              'source': f"s3://{bucket_name}/{obj['Key']}"
+                          })
+                      except Exception as e:
+                          print(f"Error reading {obj['Key']}: {str(e)}")
+                          continue
+                  
+                  # If no documents in S3, return sample MSU content
+                  if not documents:
+                      documents = [
+                          {
+                              'title': 'MSU Research Policies',
+                              'content': 'Michigan State University provides comprehensive research support including grant opportunities, compliance guidance, and research infrastructure. Faculty and students can access federal funding through NSF, NIH, and other agencies.',
+                              'source': 'sample_data'
+                          },
+                          {
+                              'title': 'Grant Opportunities',
+                              'content': 'Current grant opportunities include NSF research grants, NIH funding for health sciences, and internal MSU funding for interdisciplinary research. Contact the Office of Research and Innovation for assistance.',
+                              'source': 'sample_data'
+                          }
+                      ]
+                  
+                  return documents
+                  
+              except Exception as e:
+                  print(f"Error getting documents: {str(e)}")
+                  return []
+
+          def generate_bedrock_response(query, docs):
+              """Generate response using Bedrock Claude"""
+              try:
+                  # Build context from documents
+                  doc_context = "\n".join([
+                      f"Document: {doc['title']}\nContent: {doc['content']}\nSource: {doc['source']}\n"
+                      for doc in docs
+                  ])
+                  
+                  # Build MSU-specific prompt
+                  prompt = f"""You are the MSU Research Assistant, designed to help Michigan State University community members with research-related questions, grant opportunities, university policies, and connecting researchers with resources.
+
+          Context from MSU knowledge base:
+          {doc_context}
+
+          User question: {query}
+
+          Please provide a helpful, accurate response based on the MSU-specific information provided. If you don't have enough information to answer completely, suggest contacting MSU Research and Innovation office or other relevant MSU departments.
+
+          Always maintain a friendly, professional tone appropriate for the MSU community."""
+                  
+                  # Call Bedrock Claude 3.5 Sonnet
+                  response = bedrock.invoke_model(
+                      modelId='anthropic.claude-3-5-sonnet-20241022-v2:0',
+                      body=json.dumps({
+                          'anthropic_version': 'bedrock-2023-05-31',
+                          'max_tokens': 1000,
+                          'temperature': 0.1,
+                          'messages': [{
+                              'role': 'user',
+                              'content': prompt
+                          }]
+                      })
+                  )
+                  
+                  response_body = json.loads(response['body'].read())
+                  return response_body['content'][0]['text']
+                  
+              except Exception as e:
+                  print(f"Bedrock error: {str(e)}")
+                  return f"I apologize, but I'm having trouble processing your request right now. Error: {str(e)}. Please try again later or contact MSU IT support."
+
+          def create_response(status_code, body):
+              """Create standardized API response with CORS headers"""
+              return {
+                  'statusCode': status_code,
+                  'headers': {
+                      'Content-Type': 'application/json',
+                      'Access-Control-Allow-Origin': '*',
+                      'Access-Control-Allow-Headers': 'Content-Type',
+                      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+                  },
+                  'body': json.dumps(body)
+              }
+
+  # ============================================================================
+  # API GATEWAY - SIMPLE REST API
+  # ============================================================================
+
+  DemoAPI:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub 'msu-demo-api'
+      Description: 'MSU Research Assistant Demo API'
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+
+  # Chat resource
+  ChatResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref DemoAPI
+      ParentId: !GetAtt DemoAPI.RootResourceId
+      PathPart: 'chat'
+
+  # Chat POST method
+  ChatPostMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref DemoAPI
+      ResourceId: !Ref ChatResource
+      HttpMethod: POST
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${SimpleChatFunction.Arn}/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseHeaders:
+            Access-Control-Allow-Origin: true
+
+  # Chat OPTIONS method for CORS
+  ChatOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref DemoAPI
+      ResourceId: !Ref ChatResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type'"
+              method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: false
+            method.response.header.Access-Control-Allow-Methods: false
+            method.response.header.Access-Control-Allow-Origin: false
+
+  # Health check endpoint
+  HealthResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref DemoAPI
+      ParentId: !GetAtt DemoAPI.RootResourceId
+      PathPart: 'health'
+
+  HealthGetMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref DemoAPI
+      ResourceId: !Ref HealthResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseTemplates:
+              application/json: '{"status": "healthy", "service": "MSU Research Assistant Demo", "timestamp": "$context.requestTime"}'
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+
+  # API Deployment
+  APIDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - ChatPostMethod
+      - ChatOptionsMethod
+      - HealthGetMethod
+    Properties:
+      RestApiId: !Ref DemoAPI
+      StageName: 'demo'
+
+  # Lambda permission for API Gateway
+  LambdaApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SimpleChatFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${DemoAPI}/*/*'
+
+Outputs:
+  APIEndpoint:
+    Description: 'Demo API Gateway URL'
+    Value: !Sub 'https://${DemoAPI}.execute-api.${AWS::Region}.amazonaws.com/demo'
+    Export:
+      Name: !Sub '${AWS::StackName}-API-Endpoint'
+
+  ChatEndpoint:
+    Description: 'Chat endpoint URL'
+    Value: !Sub 'https://${DemoAPI}.execute-api.${AWS::Region}.amazonaws.com/demo/chat'
+    Export:
+      Name: !Sub '${AWS::StackName}-Chat-Endpoint'
+
+  HealthEndpoint:
+    Description: 'Health check endpoint URL'
+    Value: !Sub 'https://${DemoAPI}.execute-api.${AWS::Region}.amazonaws.com/demo/health'
+    Export:
+      Name: !Sub '${AWS::StackName}-Health-Endpoint'
+
+  DocumentsBucket:
+    Description: 'S3 bucket for demo documents'
+    Value: !Ref DocumentsBucket
+    Export:
+      Name: !Sub '${AWS::StackName}-Documents-Bucket'
+
+  LambdaFunction:
+    Description: 'Lambda function name'
+    Value: !Ref SimpleChatFunction
+    Export:
+      Name: !Sub '${AWS::StackName}-Lambda-Function'

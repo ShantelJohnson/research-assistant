@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MSU Research Assistant - Knowledge Base Demo</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #18453B 0%, #2E7D32 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 900px;
+            height: 80vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #18453B 0%, #2E7D32 100%);
+            color: white;
+            padding: 25px;
+            text-align: center;
+            position: relative;
+        }
+
+        .header h1 {
+            font-size: 2rem;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+
+        .header p {
+            opacity: 0.9;
+            font-size: 1rem;
+        }
+
+        .kb-indicator {
+            position: absolute;
+            top: 15px;
+            right: 20px;
+            background: rgba(255,255,255,0.2);
+            padding: 8px 12px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .kb-indicator::before {
+            content: "🧠";
+            font-size: 1rem;
+        }
+
+        .chat-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            background: #f8f9fa;
+        }
+
+        .message {
+            margin-bottom: 20px;
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+        }
+
+        .message.user {
+            flex-direction: row-reverse;
+        }
+
+        .message-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: white;
+            flex-shrink: 0;
+        }
+
+        .message.user .message-avatar {
+            background: #2E7D32;
+        }
+
+        .message.assistant .message-avatar {
+            background: #1976D2;
+        }
+
+        .message-content {
+            max-width: 70%;
+            padding: 15px 20px;
+            border-radius: 18px;
+            line-height: 1.5;
+            position: relative;
+        }
+
+        .message.user .message-content {
+            background: #2E7D32;
+            color: white;
+            border-bottom-right-radius: 5px;
+        }
+
+        .message.assistant .message-content {
+            background: white;
+            color: #333;
+            border: 1px solid #e0e0e0;
+            border-bottom-left-radius: 5px;
+        }
+
+        .message-sources {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f0f7ff;
+            border-radius: 8px;
+            border-left: 3px solid #1976D2;
+        }
+
+        .message-sources h4 {
+            font-size: 0.85rem;
+            color: #1976D2;
+            margin-bottom: 5px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .message-sources h4::before {
+            content: "📚";
+        }
+
+        .source-item {
+            font-size: 0.8rem;
+            color: #666;
+            margin-bottom: 3px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .source-score {
+            background: #e3f2fd;
+            color: #1976D2;
+            padding: 2px 6px;
+            border-radius: 10px;
+            font-size: 0.7rem;
+            font-weight: bold;
+        }
+
+        .typing-indicator {
+            display: none;
+            padding: 15px 20px;
+            background: white;
+            border: 1px solid #e0e0e0;
+            border-radius: 18px;
+            border-bottom-left-radius: 5px;
+            max-width: 70%;
+        }
+
+        .typing-dots {
+            display: flex;
+            gap: 4px;
+        }
+
+        .typing-dots span {
+            width: 8px;
+            height: 8px;
+            background: #999;
+            border-radius: 50%;
+            animation: typing 1.4s infinite ease-in-out;
+        }
+
+        .typing-dots span:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .typing-dots span:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+
+        @keyframes typing {
+            0%, 60%, 100% {
+                transform: translateY(0);
+                opacity: 0.4;
+            }
+            30% {
+                transform: translateY(-10px);
+                opacity: 1;
+            }
+        }
+
+        .input-container {
+            padding: 20px;
+            background: white;
+            border-top: 1px solid #e0e0e0;
+        }
+
+        .input-wrapper {
+            display: flex;
+            gap: 12px;
+            align-items: flex-end;
+        }
+
+        .input-field {
+            flex: 1;
+            min-height: 50px;
+            max-height: 120px;
+            padding: 15px 20px;
+            border: 2px solid #e0e0e0;
+            border-radius: 25px;
+            font-size: 16px;
+            font-family: inherit;
+            resize: none;
+            outline: none;
+            transition: border-color 0.3s ease;
+        }
+
+        .input-field:focus {
+            border-color: #2E7D32;
+        }
+
+        .send-button {
+            width: 50px;
+            height: 50px;
+            background: #2E7D32;
+            color: white;
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            transition: all 0.3s ease;
+            flex-shrink: 0;
+        }
+
+        .send-button:hover:not(:disabled) {
+            background: #1B5E20;
+            transform: scale(1.05);
+        }
+
+        .send-button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .sample-questions {
+            padding: 15px 20px;
+            background: #f8f9fa;
+            border-top: 1px solid #e0e0e0;
+        }
+
+        .sample-questions h3 {
+            font-size: 0.9rem;
+            color: #666;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .sample-questions h3::before {
+            content: "💡";
+        }
+
+        .sample-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .sample-button {
+            background: white;
+            border: 1px solid #ddd;
+            padding: 8px 12px;
+            border-radius: 15px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            color: #333;
+        }
+
+        .sample-button:hover {
+            background: #2E7D32;
+            color: white;
+            border-color: #2E7D32;
+        }
+
+        .status-bar {
+            padding: 8px 20px;
+            background: #e8f5e8;
+            border-top: 1px solid #c8e6c9;
+            font-size: 0.8rem;
+            color: #2E7D32;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .status-indicator::before {
+            content: "🟢";
+            font-size: 0.7rem;
+        }
+
+        .kb-stats {
+            font-size: 0.75rem;
+            color: #666;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                height: 95vh;
+                margin: 10px;
+            }
+            
+            .header h1 {
+                font-size: 1.5rem;
+            }
+            
+            .message-content {
+                max-width: 85%;
+            }
+            
+            .kb-indicator {
+                position: static;
+                margin-top: 10px;
+                align-self: center;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>MSU Research Assistant</h1>
+            <p>AI-powered research support with semantic search</p>
+            <div class="kb-indicator">Knowledge Base Enhanced</div>
+        </div>
+
+        <div class="status-bar">
+            <div class="status-indicator">
+                <span>Connected to Knowledge Base</span>
+            </div>
+            <div class="kb-stats">
+                <span id="kb-id">KB: O1ZKBWUG0M</span>
+            </div>
+        </div>
+
+        <div class="chat-container">
+            <div class="messages" id="messages">
+                <div class="message assistant">
+                    <div class="message-avatar">🎓</div>
+                    <div class="message-content">
+                        <p>Hello! I'm your MSU Research Assistant, now enhanced with semantic search capabilities. I can help you find information about research opportunities, grant funding, computing resources, and more at Michigan State University.</p>
+                        <p style="margin-top: 10px; font-size: 0.9em; opacity: 0.8;">💡 <strong>New:</strong> I now understand context and meaning, not just keywords!</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sample-questions">
+                <h3>Try these enhanced questions:</h3>
+                <div class="sample-buttons">
+                    <button class="sample-button" onclick="sendSampleQuestion('What research computing resources are available at MSU?')">Computing Resources</button>
+                    <button class="sample-button" onclick="sendSampleQuestion('How can I get help with grant applications?')">Grant Support</button>
+                    <button class="sample-button" onclick="sendSampleQuestion('Tell me about MSU cloud services')">Cloud Services</button>
+                    <button class="sample-button" onclick="sendSampleQuestion('What research centers focus on sustainability?')">Research Centers</button>
+                    <button class="sample-button" onclick="sendSampleQuestion('How do I access high-performance computing?')">HPC Access</button>
+                </div>
+            </div>
+
+            <div class="input-container">
+                <div class="input-wrapper">
+                    <textarea 
+                        id="messageInput" 
+                        class="input-field" 
+                        placeholder="Ask about MSU research resources, grants, computing, or anything else..."
+                        rows="1"
+                    ></textarea>
+                    <button id="sendButton" class="send-button" onclick="sendMessage()">
+                        ➤
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Configuration - Updated with your actual API endpoint
+        const API_ENDPOINT = 'https://07n65lrov2.execute-api.us-east-1.amazonaws.com/demo/chat';
+        
+        // Auto-resize textarea
+        const messageInput = document.getElementById('messageInput');
+        messageInput.addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+        });
+
+        // Send message on Enter (but allow Shift+Enter for new lines)
+        messageInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        function sendSampleQuestion(question) {
+            messageInput.value = question;
+            sendMessage();
+        }
+
+        async function sendMessage() {
+            const message = messageInput.value.trim();
+            if (!message) return;
+
+            const sendButton = document.getElementById('sendButton');
+            const messagesContainer = document.getElementById('messages');
+
+            // Disable input and show user message
+            messageInput.disabled = true;
+            sendButton.disabled = true;
+            messageInput.value = '';
+            messageInput.style.height = 'auto';
+
+            // Add user message
+            addMessage('user', message);
+
+            // Show typing indicator
+            showTypingIndicator();
+
+            try {
+                const response = await fetch(API_ENDPOINT, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        message: message,
+                        stream: false // Set to true if you want streaming
+                    })
+                });
+
+                hideTypingIndicator();
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const data = await response.json();
+                
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                // Add assistant response with sources
+                addMessage('assistant', data.response, data.sources);
+
+                // Update KB stats if available
+                if (data.knowledge_base_used) {
+                    updateKBStats(data.sources);
+                }
+
+            } catch (error) {
+                hideTypingIndicator();
+                console.error('Error:', error);
+                addMessage('assistant', `I apologize, but I'm having trouble connecting right now. Please check that the API endpoint is configured correctly and try again. Error: ${error.message}`);
+            } finally {
+                // Re-enable input
+                messageInput.disabled = false;
+                sendButton.disabled = false;
+                messageInput.focus();
+            }
+        }
+
+        function addMessage(sender, content, sources = null) {
+            const messagesContainer = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${sender}`;
+
+            const avatar = document.createElement('div');
+            avatar.className = 'message-avatar';
+            avatar.textContent = sender === 'user' ? 'You' : '🎓';
+
+            const messageContent = document.createElement('div');
+            messageContent.className = 'message-content';
+            
+            // Format content with line breaks
+            const formattedContent = content.replace(/\n/g, '<br>');
+            messageContent.innerHTML = `<p>${formattedContent}</p>`;
+
+            // Add sources if available
+            if (sources && sources.length > 0) {
+                const sourcesDiv = document.createElement('div');
+                sourcesDiv.className = 'message-sources';
+                
+                const sourcesTitle = document.createElement('h4');
+                sourcesTitle.textContent = 'Sources';
+                sourcesDiv.appendChild(sourcesTitle);
+
+                sources.forEach((source, index) => {
+                    const sourceItem = document.createElement('div');
+                    sourceItem.className = 'source-item';
+                    
+                    const scoreSpan = document.createElement('span');
+                    scoreSpan.className = 'source-score';
+                    scoreSpan.textContent = `${(source.score * 100).toFixed(0)}%`;
+                    
+                    const sourceText = document.createElement('span');
+                    sourceText.textContent = source.uri.split('/').pop() || 'MSU Knowledge Base';
+                    
+                    sourceItem.appendChild(scoreSpan);
+                    sourceItem.appendChild(sourceText);
+                    sourcesDiv.appendChild(sourceItem);
+                });
+
+                messageContent.appendChild(sourcesDiv);
+            }
+
+            messageDiv.appendChild(avatar);
+            messageDiv.appendChild(messageContent);
+            messagesContainer.appendChild(messageDiv);
+
+            // Scroll to bottom
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        function showTypingIndicator() {
+            const messagesContainer = document.getElementById('messages');
+            const typingDiv = document.createElement('div');
+            typingDiv.className = 'message assistant';
+            typingDiv.id = 'typing-indicator';
+
+            const avatar = document.createElement('div');
+            avatar.className = 'message-avatar';
+            avatar.textContent = '🎓';
+
+            const typingContent = document.createElement('div');
+            typingContent.className = 'typing-indicator';
+            typingContent.style.display = 'block';
+            typingContent.innerHTML = `
+                <div class="typing-dots">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </div>
+            `;
+
+            typingDiv.appendChild(avatar);
+            typingDiv.appendChild(typingContent);
+            messagesContainer.appendChild(typingDiv);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        function hideTypingIndicator() {
+            const typingIndicator = document.getElementById('typing-indicator');
+            if (typingIndicator) {
+                typingIndicator.remove();
+            }
+        }
+
+        function updateKBStats(sources) {
+            const kbStats = document.querySelector('.kb-stats');
+            if (sources && sources.length > 0) {
+                const avgScore = sources.reduce((sum, s) => sum + s.score, 0) / sources.length;
+                kbStats.innerHTML = `
+                    <span>KB: O1ZKBWUG0M</span> • 
+                    <span>${sources.length} sources</span> • 
+                    <span>Avg relevance: ${(avgScore * 100).toFixed(0)}%</span>
+                `;
+            }
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            messageInput.focus();
+            
+            // Check if API endpoint is configured
+            if (API_ENDPOINT.includes('your-api-gateway-url')) {
+                addMessage('assistant', '⚠️ <strong>Configuration needed:</strong> Please update the API_ENDPOINT variable in this HTML file with your actual API Gateway URL from the CloudFormation deployment.');
+            }
+        });
+    </script>
+</body>
+</html>
